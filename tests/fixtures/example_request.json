@@ -1,0 +1,131 @@
+{
+  "vehicles": 3,
+  "events": [
+    {
+      "id": 101,
+      "latlon": "12.64,51.36",
+      "address": "Ortsmitte, 04827 Machern",
+      "time": 1674208800,
+      "start": 600,
+      "end": 660,
+      "penalty": 3600
+    },
+    {
+      "id": 102,
+      "latlon": "12.68,51.43",
+      "address": "Ortsmitte, 04808 Thallwitz",
+      "time": 1674208800,
+      "start": 600,
+      "end": 660,
+      "penalty": 3600
+    },
+    {
+      "id": 103,
+      "latlon": "12.46,51.22",
+      "address": "Ortsmitte, 04463 Großpösna",
+      "time": 1674216000,
+      "start": 720,
+      "end": 780,
+      "penalty": 3600
+    },
+    {
+      "id": 104,
+      "latlon": "12.23,51.53",
+      "address": "Ortsmitte, 04509 Wiedemar",
+      "time": 1674216000,
+      "start": 720,
+      "end": 780,
+      "penalty": 3600
+    },
+    {
+      "id": 105,
+      "latlon": "12.23,51.54",
+      "address": "Ortsmitte Nord, 04509 Wiedemar",
+      "time": 1674223200,
+      "start": 840,
+      "end": 900,
+      "penalty": 3600
+    },
+    {
+      "id": 106,
+      "latlon": "12.53,51.34",
+      "address": "Ortsmitte, 04451 Borsdorf",
+      "time": 1674216000,
+      "start": 720,
+      "end": 780,
+      "penalty": 3600
+    },
+    {
+      "id": 107,
+      "latlon": "13.15,51.29",
+      "address": "Ortsmitte, 04758 Liebschützberg",
+      "time": 1674223200,
+      "start": 840,
+      "end": 900,
+      "penalty": 3600
+    },
+    {
+      "id": 108,
+      "latlon": "13.24,51.69",
+      "address": "Ortsmitte, 04916 Herzberg (Elster)",
+      "time": 1674223200,
+      "start": 840,
+      "end": 900,
+      "penalty": 3600
+    },
+    {
+      "id": 109,
+      "latlon": "13.24,51.64",
+      "address": "Großrössen, 04895 Falkenberg/Elster",
+      "time": 1674230400,
+      "start": 960,
+      "end": 1020,
+      "penalty": 3600
+    },
+    {
+      "id": 110,
+      "latlon": "13.25,51.57",
+      "address": "Schmerkendorf, 04895 Falkenberg/Elster",
+      "time": 1674230400,
+      "start": 960,
+      "end": 1020,
+      "penalty": 3600
+    },
+    {
+      "id": 111,
+      "latlon": "12.57,51.25",
+      "address": "Ortsmitte, 04683 Belgershain",
+      "time": 1674230400,
+      "start": 960,
+      "end": 1020,
+      "penalty": 3600
+    },
+    {
+      "id": 112,
+      "latlon": "13.22,51.46",
+      "address": "Brottewitz, 04895 Mühlberg/Elbe",
+      "time": 1674237600,
+      "start": 1080,
+      "end": 1140,
+      "penalty": 3600
+    },
+    {
+      "id": 113,
+      "latlon": "13.22,51.65",
+      "address": "Gräfendorf, 04916 Herzberg (Elster)",
+      "time": 1674237600,
+      "start": 1080,
+      "end": 1140,
+      "penalty": 3600
+    },
+    {
+      "id": 114,
+      "latlon": "12.76,51.41",
+      "address": "Zschepa, 04808 Lossatal",
+      "time": 1674208800,
+      "start": 600,
+      "end": 660,
+      "penalty": 3600
+    }
+  ]
+}
