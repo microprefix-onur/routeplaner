@@ -7,7 +7,6 @@ import string
 import requests
 from flask import Flask
 from flask import request
-from flask import send_from_directory
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from ortools.constraint_solver import routing_enums_pb2
@@ -54,15 +53,6 @@ UNREACHABLE = 10 * 86400
 VEHICLE_COST = 10 ** 7
 # Cost of leaving a stop unserved; more than a vehicle, so the solver always prefers serving it.
 DROP_PENALTY = 10 ** 9
-
-@app.route('/', methods=['GET'])
-def landing_page():
-    """The interactive demo page; POST / on the same path stays the API."""
-    return send_from_directory(app.static_folder, 'index.html')
-
-@app.route('/docs', methods=['GET'])
-def docs_page():
-    return send_from_directory(app.static_folder, 'docs.html')
 
 @app.route('/', methods=['POST'])
 @planning_limit
@@ -426,13 +416,17 @@ def create_data_model(addresses, depot=None, fleet=None):
 
     # With a shared depot it's the first location, so OSRM's table already has node numbering.
     places = ([depot] if depot else []) + addresses + extra_depots
-    locations = ';'.join(osrm_coordinate(place) for place in places)
-    r = requests.get(OSRM_URL + '/table/v1/driving/' + locations + '?annotations=duration,distance',
-                     timeout=10)
-    r.raise_for_status()
-    osrm = r.json()
-    if osrm.get('code') != 'Ok':
-        raise ValueError(osrm.get('message', osrm.get('code')))
+    if len(places) == 1:
+        # OSRM rejects a table with one location; there is nothing to drive anyway.
+        osrm = {'durations': [[0]], 'distances': [[0]]}
+    else:
+        locations = ';'.join(osrm_coordinate(place) for place in places)
+        r = requests.get(OSRM_URL + '/table/v1/driving/' + locations + '?annotations=duration,distance',
+                         timeout=10)
+        r.raise_for_status()
+        osrm = r.json()
+        if osrm.get('code') != 'Ok':
+            raise ValueError(osrm.get('message', osrm.get('code')))
 
     # The solver needs integer costs; OSRM returns floats, or null when unreachable.
     travel = [[UNREACHABLE if duration is None else int(round(duration))

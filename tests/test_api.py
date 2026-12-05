@@ -85,8 +85,7 @@ def test_planning_is_rate_limited_per_client(client, monkeypatch):
     assert limited.get_json()['error'] == 'Too many requests'
     assert int(limited.headers['Retry-After']) > 0
     assert other_client.status_code == 400
-    # The page itself is never limited, and POST / shares the same limit.
-    assert client.get('/').status_code == 200
+    # POST / shares the same limit.
     assert client.post('/', json={}).status_code == 429
 
 
@@ -111,20 +110,25 @@ def test_requests_are_capped_in_size(client, osrm, example_request, monkeypatch)
     assert osrm.calls == []
 
 
-def test_landing_page_is_served_on_get(client):
-    response = client.get('/')
+def test_v2_plans_a_single_stop_without_osrm(client, osrm, example_request):
+    body = v2_body({'events': [example_request['events'][0]]})
+
+    response = client.post('/v2', json=body)
 
     assert response.status_code == 200
-    assert response.mimetype == 'text/html'
-    assert b'routeplaner' in response.data
+    result = response.get_json()
+    assert result['vehicles'] == 1
+    assert [stop['index'] for stop in result['routes'][0]['stops']] == [0]
+    assert osrm.calls == []
 
 
-def test_docs_page_is_served(client):
-    response = client.get('/docs')
+def test_v2_plans_a_single_stop_from_a_depot(client, osrm, example_request):
+    body = v2_body({'events': [example_request['events'][0]]}, depot=LEIPZIG_HBF)
 
-    assert response.status_code == 200
-    assert response.mimetype == 'text/html'
-    assert b'POST /v2' in response.data or b'/v2' in response.data
+    result = client.post('/v2', json=body).get_json()
+
+    assert_valid_v2_plan(body, result)
+    assert len(osrm.calls) == 1
 
 
 # POST / keeps its original response format.

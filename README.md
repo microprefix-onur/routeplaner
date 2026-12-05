@@ -1,6 +1,8 @@
 # Routeplaner API
 
 This is an API to plan routes for multiple vehicles. 
+A hosted version with API keys, docs and an interactive demo runs at [beelinr.com](https://beelinr.com).
+
 You send a bunch of locations and, optionally, the number of vehicles to try first.
 The software generates routes for the given request.
 
@@ -303,17 +305,6 @@ Environment variables, all optional:
 | `RATE_LIMIT_STORAGE` | `memory://` | Where request counts live. In memory, each gunicorn worker counts on its own, so a client can get up to (workers × limit); use `redis://…` for exact counts. |
 | `OSRM_URL` | `https://osrm.microprefix.com` | OSRM server for driving times and distances (the `table` service). |
 | `WEB_CONCURRENCY` | `2` | Gunicorn worker processes. |
-
-## Landing page
-
-`GET /` serves an interactive demo (`static/index.html`): add stops by address search or by
-clicking the map, plan them with `POST /v2`, and watch the routes draw and the vehicles drive
-the day. A JSON switch shows the raw request (editable), the response and a cURL command.
-
-- Maps: OpenFreeMap vector tiles (no key). Road shapes: the OSRM route service.
-- Address search: the public Photon API, called from the browser — only for this page; the API
-  itself never geocodes.
-- Link options: `?view=json`, `?theme=dark` or `?theme=light`, `?plan=1` (plans the example on load).
 
 ## POST /v2
 
