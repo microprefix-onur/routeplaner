@@ -1,3 +1,5 @@
+import json
+
 import requests
 
 import app as routeplaner
@@ -437,13 +439,79 @@ def test_v2_rejects_invalid_requests(client, osrm, example_request):
 
     assert response.status_code == 400
     assert response.get_json()['details'] == [
-        'vehicles must be a positive whole number or a list of vehicles',
+        'vehicles must be a whole number from 1 to 100, or a list of vehicles',
         'events[0].start is required, in minutes since midnight (0-1440)',
         'events[1].lat is required, a number from -90 to 90',
         'events[1].lng is required, a number from -180 to 180',
         'events[2].address is required',
-        'events[3].end must be a number no earlier than start',
-        'events[4].service must be a non-negative number of minutes',
+        'events[3].end must be a number from start to 2880 (the end of the next day)',
+        'events[4].service must be a number of minutes from 0 to 1440',
+    ]
+    assert osrm.calls == []
+
+
+def test_v2_rejects_numbers_that_would_break_planning(client, osrm, example_request):
+    # Python's JSON parser accepts NaN and Infinity, so they must be caught by validation.
+    body = v2_body(example_request, vehicles=float('nan'))
+    body['events'][0]['end'] = float('inf')
+    body['events'][1]['service'] = 1e300
+    body['events'][2]['lat'] = float('nan')
+
+    response = client.post('/v2', data=json.dumps(body), content_type='application/json')
+
+    assert response.status_code == 400
+    assert response.get_json()['details'] == [
+        'vehicles must be a whole number from 1 to 100, or a list of vehicles',
+        'events[0].end must be a number from start to 2880 (the end of the next day)',
+        'events[1].service must be a number of minutes from 0 to 1440',
+        'events[2].lat is required, a number from -90 to 90',
+    ]
+    assert client.post('/v2', json=v2_body(example_request, vehicles=101)).status_code == 400
+    assert osrm.calls == []
+
+
+def test_v2_accepts_a_whole_vehicle_count_sent_as_float(client, osrm, example_request):
+    response = client.post('/v2', json=v2_body(example_request, vehicles=3.0))
+    assert response.status_code == 200
+
+
+def test_tiny_coordinates_are_sent_to_osrm_without_exponent(osrm, example_request):
+    assert routeplaner.osrm_coordinate({'lat': 1e-7, 'lng': -0.5}) == '-0.5,0'
+    assert routeplaner.osrm_coordinate({'lat': 51.3455, 'lng': 12.3826}) == '12.3826,51.3455'
+
+
+def test_planning_gives_up_after_the_time_budget(osrm, example_request, monkeypatch):
+    model = routeplaner.create_data_model([v2_event(e) for e in example_request['events']])
+    monkeypatch.setattr(routeplaner, 'PLAN_TIME_BUDGET', -1)
+    assert routeplaner.plan(model) is None
+
+
+def test_errors_are_json(client, osrm, example_request, monkeypatch):
+    assert client.get('/v2').get_json() == {'error': 'Method Not Allowed'}
+    assert client.post('/nope').get_json() == {'error': 'Not Found'}
+    assert client.post('/v2', data='x' * (3 * 1024 * 1024)).status_code == 413
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('solver crashed')
+    monkeypatch.setattr(routeplaner, 'plan', broken)
+    response = client.post('/v2', json=v2_body(example_request))
+    assert response.status_code == 500
+    assert response.get_json() == {'error': 'Internal error while planning'}
+
+
+def test_legacy_rejects_invalid_requests(client, osrm, example_request):
+    assert client.post('/', data='[1, 2]').get_json()['details'] == ['body must be a JSON object']
+    del example_request['events'][0]['id']
+    example_request['events'][1]['latlon'] = 12
+    example_request['vehicles'] = 2.5
+
+    response = client.post('/', json=example_request)
+
+    assert response.status_code == 400
+    assert response.get_json()['details'] == [
+        'vehicles must be a whole number from 1 to 100',
+        'events[0].id is required',
+        'events[1].latlon is required, as "longitude,latitude"',
     ]
     assert osrm.calls == []
 

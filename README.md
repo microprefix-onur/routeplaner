@@ -10,12 +10,13 @@ The software generates routes for the given request.
 
 Request fields:
 
-- `vehicles` (optional): number of vehicles to try first. If it can't serve every stop,
-  more vehicles are tried. Without it, the fewest vehicles that serve every stop are used.
+- `vehicles` (optional): number of vehicles to try first (1 to `MAX_EVENTS`). If it can't
+  serve every stop, more vehicles are tried. Without it, the fewest vehicles that serve every
+  stop are used.
 - `events[].start`: when the arrival window opens, in minutes since midnight.
-- `events[].end` (optional): when the arrival window closes, in minutes since midnight.
-  Defaults to `start` + 15.
-- `events[].service` (optional): minutes spent at the stop, default 60.
+- `events[].end` (optional): when the arrival window closes, in minutes since midnight,
+  at most 2880 (the end of the next day). Defaults to `start` + 15.
+- `events[].service` (optional): minutes spent at the stop, 0 to 1440, default 60.
 - `events[].time` and `events[].penalty` are currently not used for planning.
 
 The response's `vehicles` is the number of routes returned. Each leg has `arrivalFrom`
@@ -388,9 +389,10 @@ Response:
   `departure` (leaving just in time for the first stop), `return` (minutes since midnight),
   and `returnTravelDuration` / `returnTravelDistance` for the drive back.
 
-Errors: `400` with `details` listing every invalid field, `422` if no plan serves every
-stop or some events can't be reached from any depot (listed in `details`), `502` if the
-routing service is unavailable.
+Errors are JSON with an `error` message: `400` with `details` listing every invalid field,
+`413` for bodies over 2 MB, `422` if no plan serves every stop (including when no vehicle
+count works within 60 seconds of trying) or some events can't be reached from any depot
+(listed in `details`), `502` if the routing service is unavailable.
 
 ## Tests
 

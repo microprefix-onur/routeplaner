@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # encoding: utf-8
+import math
 import os
 import random
 import string
+import time
 
 import requests
 from flask import Flask
@@ -11,6 +13,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from ortools.constraint_solver import routing_enums_pb2
 from ortools.constraint_solver import pywrapcp
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
@@ -20,6 +23,8 @@ app = Flask(__name__)
 app.config['RATE_LIMIT'] = os.environ.get('RATE_LIMIT', '20 per minute;300 per day')
 # Most events (and vehicles) one request may plan.
 app.config['MAX_EVENTS'] = int(os.environ.get('MAX_EVENTS', '100'))
+# Larger bodies get 413; 100 events with generous metadata fit easily.
+app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
 # OSRM server for driving times; self-hosters point this at their own.
 OSRM_URL = os.environ.get('OSRM_URL', 'https://osrm.microprefix.com').rstrip('/')
 # Behind a reverse proxy, trust this many X-Forwarded-For hops so limits apply per visitor
@@ -40,12 +45,29 @@ planning_limit = limiter.shared_limit(lambda: app.config['RATE_LIMIT'] or '1 per
 def too_many_requests(error):
     return {'error': 'Too many requests', 'details': [str(error.description)]}, 429
 
+# Every error answers JSON, like the endpoints do, instead of Flask's HTML pages.
+@app.errorhandler(HTTPException)
+def http_error(error):
+    return {'error': error.name}, error.code
+
+@app.errorhandler(Exception)
+def unexpected_error(error):
+    app.logger.exception('Unexpected error')
+    return {'error': 'Internal error while planning'}, 500
+
 # Minutes a vehicle stays at a stop when the event has no 'service' field.
 DEFAULT_SERVICE_MINUTES = 60
+# Longest service at one stop, in minutes.
+MAX_SERVICE_MINUTES = 1440
 # Minutes after 'start' that a stop's arrival window closes when the event has no 'end' field.
 DEFAULT_WINDOW_MINUTES = 15
 # Time values run in seconds since midnight; leave room for service running past midnight.
 HORIZON = 2 * 86400
+# Latest 'end' of an arrival window, in minutes: the end of the next day.
+MAX_END_MINUTES = HORIZON // 60
+# Seconds to spend trying vehicle counts; requests no count can serve stop with 422 instead of
+# running into the worker timeout.
+PLAN_TIME_BUDGET = 60
 # Travel time used for pairs OSRM can't route between; larger than the horizon, so never usable.
 UNREACHABLE = 10 * 86400
 # Cost of using a vehicle from a vehicle list; more than any day's driving, so the
@@ -58,15 +80,16 @@ DROP_PENALTY = 10 ** 9
 @planning_limit
 def routeplan():
     # force=True parses the body as JSON even when the client omits the Content-Type header.
-    data = request.get_json(force=True)
-    if len(data.get('events') or []) > app.config['MAX_EVENTS']:
-        return {'error': 'Too many events: at most %d per request' % app.config['MAX_EVENTS']}, 400
+    data = request.get_json(force=True, silent=True)
+    problems = validate_legacy(data)
+    if problems:
+        return {'error': 'Invalid request', 'details': problems}, 400
     try:
         model = create_data_model(data['events'])
-    except (requests.RequestException, ValueError, KeyError) as e:
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         return {'error': 'Routing service unavailable: ' + str(e)}, 502
 
-    routes = plan(model, data.get('vehicles'))
+    routes = plan(model, whole(data.get('vehicles')))
     if routes is None:
         return {'error': 'No routes available'}
     return {'vehicles': len(routes), 'routes': legacy_routes(model, routes)}
@@ -81,7 +104,7 @@ def routeplan_v2():
     fleet = data['vehicles'] if isinstance(data.get('vehicles'), list) else None
     try:
         model = create_data_model(data['events'], data.get('depot'), fleet)
-    except (requests.RequestException, ValueError) as e:
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         return {'error': 'Routing service unavailable: ' + str(e)}, 502
 
     cut_off = cut_off_stops(model)
@@ -90,7 +113,7 @@ def routeplan_v2():
                 'details': event_names(cut_off)}, 422
 
     if fleet is None:
-        routes = plan(model, data.get('vehicles'))
+        routes = plan(model, whole(data.get('vehicles')))
         if routes is None:
             return {'error': 'No plan serves every stop'}, 422
         formatted = [v2_route(model, stops) for stops in routes]
@@ -125,8 +148,8 @@ def validate_v2(data):
             problems.append('vehicles may list at most %d vehicles' % app.config['MAX_EVENTS'])
         for i, vehicle in enumerate(vehicles):
             problems += validate_vehicle(vehicle, 'vehicles[%d]' % i)
-    elif vehicles is not None and (not is_number(vehicles) or vehicles < 1 or vehicles != int(vehicles)):
-        problems.append('vehicles must be a positive whole number or a list of vehicles')
+    elif vehicles is not None and not is_count(vehicles):
+        problems.append('vehicles must be a whole number from 1 to %d, or a list of vehicles' % app.config['MAX_EVENTS'])
     if data.get('depot') is not None:
         problems += validate_depot(data['depot'], 'depot')
     events = data.get('events')
@@ -145,10 +168,41 @@ def validate_v2(data):
         problems += coordinate_problems(event, where)
         if not is_minute_of_day(event.get('start')):
             problems.append(where + '.start is required, in minutes since midnight (0-1440)')
-        elif 'end' in event and (not is_number(event['end']) or event['end'] < event['start']):
-            problems.append(where + '.end must be a number no earlier than start')
-        if 'service' in event and (not is_number(event['service']) or event['service'] < 0):
-            problems.append(where + '.service must be a non-negative number of minutes')
+        elif 'end' in event and (not is_number(event['end']) or not event['start'] <= event['end'] <= MAX_END_MINUTES):
+            problems.append(where + '.end must be a number from start to %d (the end of the next day)' % MAX_END_MINUTES)
+        if 'service' in event and (not is_number(event['service']) or not 0 <= event['service'] <= MAX_SERVICE_MINUTES):
+            problems.append(where + '.service must be a number of minutes from 0 to %d' % MAX_SERVICE_MINUTES)
+    return problems
+
+def validate_legacy(data):
+    """Returns a list of problems with a POST / request body; empty when it's valid."""
+    if not isinstance(data, dict):
+        return ['body must be a JSON object']
+    problems = []
+    if data.get('vehicles') is not None and not is_count(data['vehicles']):
+        problems.append('vehicles must be a whole number from 1 to %d' % app.config['MAX_EVENTS'])
+    events = data.get('events')
+    if not isinstance(events, list) or not events:
+        return problems + ['events must be a non-empty list']
+    if len(events) > app.config['MAX_EVENTS']:
+        return problems + ['Too many events: at most %d per request' % app.config['MAX_EVENTS']]
+    for i, event in enumerate(events):
+        where = 'events[%d]' % i
+        if not isinstance(event, dict):
+            problems.append(where + ' must be an object')
+            continue
+        if 'id' not in event:
+            problems.append(where + '.id is required')
+        if not isinstance(event.get('address'), str):
+            problems.append(where + '.address is required')
+        if not isinstance(event.get('latlon'), str) or len(event['latlon'].split(',')) != 2:
+            problems.append(where + '.latlon is required, as "longitude,latitude"')
+        if not is_minute_of_day(event.get('start')):
+            problems.append(where + '.start is required, in minutes since midnight (0-1440)')
+        elif 'end' in event and (not is_number(event['end']) or not event['start'] <= event['end'] <= MAX_END_MINUTES):
+            problems.append(where + '.end must be a number from start to %d' % MAX_END_MINUTES)
+        if 'service' in event and (not is_number(event['service']) or not 0 <= event['service'] <= MAX_SERVICE_MINUTES):
+            problems.append(where + '.service must be a number of minutes from 0 to %d' % MAX_SERVICE_MINUTES)
     return problems
 
 def validate_depot(depot, where):
@@ -183,7 +237,15 @@ def validate_vehicle(vehicle, where):
     return problems
 
 def is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # JSON may carry NaN and Infinity; they're never valid times or positions.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+def is_count(value):
+    return is_number(value) and value == int(value) and 1 <= value <= app.config['MAX_EVENTS']
+
+def whole(value):
+    """A validated vehicle count as int (JSON may send 3.0), or None."""
+    return None if value is None else int(value)
 
 def is_minute_of_day(value):
     return is_number(value) and 0 <= value <= 1440
@@ -195,12 +257,20 @@ def osrm_coordinate(place):
     """
     if 'latlon' in place:
         return place['latlon']
-    return '%s,%s' % (place['lng'], place['lat'])
+    return '%s,%s' % (fixed(place['lng']), fixed(place['lat']))
+
+def fixed(number):
+    """A coordinate in plain decimal notation: OSRM rejects exponents like 1e-07."""
+    return ('%.6f' % number).rstrip('0').rstrip('.')
 
 def plan(data, requested=None):
     """Returns each used vehicle's stops (node numbers) for the first vehicle count that
-    serves every stop, or None if none does. All vehicles share node 0 as depot."""
+    serves every stop, or None if none does within PLAN_TIME_BUDGET. All vehicles share
+    node 0 as depot."""
+    deadline = time.monotonic() + PLAN_TIME_BUDGET
     for vehicles in vehicle_counts(data, requested):
+        if time.monotonic() > deadline:
+            return None
         routes = planRoute(data, vehicles)
         if routes:
             return routes
