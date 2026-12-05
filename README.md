@@ -1,4 +1,6 @@
-# Routeplaner API
+<p align="center"><img src=".github/logo.svg" width="96" height="96" alt="beelinr logo"></p>
+
+<h1 align="center">beelinr API</h1>
 
 This is an API to plan routes for multiple vehicles. 
 A hosted version with API keys, docs and an interactive demo runs at [beelinr.com](https://beelinr.com).
@@ -22,13 +24,13 @@ and `arrivalTo`: the earliest arrival at its stops, in minutes since midnight.
 First install Docker Desktop to use the Dockerfile. Than you need to run:
 
 ```bash
-docker build -t routeplaner-api .
+docker build -t beelinr-api .
 ```
 
 To start the software simply run:
 
 ```bash
-docker run -p 8080:8080 routeplaner-api
+docker run -p 8080:8080 beelinr-api
 ```
 
 Here is an example for the JSON Request:
@@ -403,6 +405,6 @@ The tests use a recorded OSRM response (`tests/fixtures`), so they run offline.
 
 Copyright (C) 2023–2026 microprefix
 
-Routeplaner is free software under the [GNU Affero General Public License v3.0](LICENSE):
+beelinr is free software under the [GNU Affero General Public License v3.0](LICENSE):
 you may use, change and self-host it. If you run a modified version as a network service,
 you must offer its source code to that service's users under the same license.
